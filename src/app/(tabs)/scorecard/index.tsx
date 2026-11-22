@@ -1,12 +1,13 @@
 import { addDays, format, isAfter, subDays } from 'date-fns';
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useProjectItems, useProjects } from '@/api/projects';
+import { DayGrid, faded } from '@/components/day-grid';
+import { PieChart } from '@/components/pie-chart';
 import { ThemedText } from '@/components/themed-text';
 import {
-  Avatar,
   BarLegend,
   type BarPart,
   BarParts,
@@ -24,15 +25,18 @@ import {
 } from '@/components/ui';
 import { useRoutineData } from '@/hooks/use-routine-data';
 import { useTheme } from '@/hooks/use-theme';
-import { fromDay, today, weekStart } from '@/lib/dates';
+import { fromDay, toDay, today, weekStart } from '@/lib/dates';
 import { loadProblem } from '@/lib/load-problem';
 import { buildInsights } from '@/lib/insights';
 import { categoryStats } from '@/lib/projects';
-import { assigneesOn } from '@/lib/schedule';
-import { band, creditByPerson, familyRoutines, pct, routinesFor, scoreRoutines } from '@/lib/scoring';
+import { calendarWeeks, dailyScore } from '@/lib/routine-stats';
+import { assigneesOn, isFlexible } from '@/lib/schedule';
+import { band, creditByPerson, familyRoutines, pct, routinesFor, scoreRoutine, scoreRoutines, streak } from '@/lib/scoring';
 import { useHousehold } from '@/providers/household-provider';
 
 const FAMILY = 'family';
+/** Weeks in the day-by-day heatmap. */
+const HEATMAP_WEEKS = 8;
 /** To-dos done with nobody assigned. */
 const ANYONE = 'anyone';
 
@@ -97,17 +101,28 @@ export default function ScorecardScreen() {
     };
   });
 
-  // Score per category.
+  // Score per category, and how much it moved since last week (only when both weeks had something due).
   const categories = data.categories
     .map((c) => {
       const rs = scoped.filter((r) => r.category_id === c.id);
+      const value = rs.length ? pct(scoreRoutines(rs, data.logIndex, from, now, now)) : undefined;
+      const before = rs.length ? pct(scoreRoutines(rs, data.logIndex, prevFrom, prevTo, now)) : null;
       return {
         c,
-        value: rs.length ? pct(scoreRoutines(rs, data.logIndex, from, now, now)) : undefined,
+        value,
+        change: value != null && before !== null ? value - before : null,
         parts: partsFrom(creditByPerson(rs, data.logIndex, from, now)),
       };
     })
     .filter((x) => x.value !== undefined);
+
+  // The heatmap only shows routines with set days; "3× a week" ones have no single due day.
+  const hasDaily = scoped.some((r) => !isFlexible(r.schedule));
+
+  // Each routine this week, weakest first, so what needs attention is at the top.
+  const routineRows = scoped
+    .map((r) => ({ r, value: pct(scoreRoutine(r, data.logIndex, from, now, now)), run: streak(r, data.logIndex, now) }))
+    .sort((a, b) => (a.value ?? 101) - (b.value ?? 101) || a.r.name.localeCompare(b.r.name));
 
   // Who did the family routines this period. A check-in counts for the routine's owner that day,
   // whoever ticked it off (e.g. one parent ticking the other's routine still counts for its owner).
@@ -164,28 +179,42 @@ export default function ScorecardScreen() {
         {totalContribution > 0 && (
           <>
             <SectionTitle>Family routines by person</SectionTitle>
-            <Card>
-              {members.map((m) => {
-                const value = contributions.get(m.user_id) ?? 0;
-                const share = Math.round((100 * value) / totalContribution);
-                return (
-                  <View key={m.user_id} style={{ gap: 4, paddingVertical: 4 }}>
-                    <View style={[styles.row, { justifyContent: 'space-between' }]}>
-                      {/* Long names shorten with "…" so the numbers always fit on the card. */}
-                      <View style={[styles.row, { gap: 8, flex: 1 }]}>
-                        <Avatar profile={m.profile} size={24} />
-                        <ThemedText numberOfLines={1} style={{ flex: 1 }}>
-                          {m.profile.display_name}
-                        </ThemedText>
+            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+              <PieChart
+                size={128}
+                thickness={20}
+                slices={members.map((m) => ({
+                  key: m.user_id,
+                  color: memberColor(m.user_id),
+                  value: contributions.get(m.user_id) ?? 0,
+                }))}>
+                <ThemedText style={{ fontSize: 22, lineHeight: 26, fontWeight: 800 }}>{totalContribution}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary" style={{ fontSize: 11 }}>
+                  done this {period}
+                </ThemedText>
+              </PieChart>
+              <View style={{ flex: 1, gap: 10 }}>
+                {[...members]
+                  .sort((a, b) => (contributions.get(b.user_id) ?? 0) - (contributions.get(a.user_id) ?? 0))
+                  .map((m) => {
+                    const value = contributions.get(m.user_id) ?? 0;
+                    const share = Math.round((100 * value) / totalContribution);
+                    return (
+                      <View key={m.user_id} style={[styles.row, { gap: 8 }]}>
+                        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: memberColor(m.user_id) }} />
+                        {/* Long names shorten with "…" so the numbers always fit on the card. */}
+                        <View style={{ flex: 1 }}>
+                          <ThemedText numberOfLines={1} type="smallBold">
+                            {m.user_id === userId ? 'Me' : m.profile.display_name}
+                          </ThemedText>
+                          <ThemedText type="small" themeColor="textSecondary" style={{ fontSize: 11 }}>
+                            {value} done · {share}%
+                          </ThemedText>
+                        </View>
                       </View>
-                      <ThemedText type="small" themeColor="textSecondary" style={{ flexShrink: 0 }}>
-                        {value} done · {share}% of all
-                      </ThemedText>
-                    </View>
-                    <ProgressBar value={share} color={memberColor(m.user_id)} />
-                  </View>
-                );
-              })}
+                    );
+                  })}
+              </View>
             </Card>
           </>
         )}
@@ -285,21 +314,98 @@ export default function ScorecardScreen() {
           </View>
         </Card>
 
+        {hasDaily && (
+          <>
+            <SectionTitle>Day by day</SectionTitle>
+            <Card>
+              <DayGrid
+                weeks={calendarWeeks(HEATMAP_WEEKS, now)}
+                colorFor={(d) => {
+                  const p = dailyScore(scoped, data.logIndex, d, now);
+                  return p === null ? theme.backgroundElement : p === 0 ? faded(theme.danger, 0.35) : faded(theme.success, 0.25 + (0.75 * p) / 100);
+                }}
+                outlineFor={(d) => (toDay(d) === toDay(now) ? theme.tint : undefined)}
+              />
+              <View style={[styles.row, { gap: 4, justifyContent: 'flex-end' }]}>
+                <ThemedText type="small" themeColor="textSecondary" style={{ fontSize: 11 }}>
+                  None
+                </ThemedText>
+                {[0, 0.25, 0.5, 0.75, 1].map((a) => (
+                  <View
+                    key={a}
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: 3,
+                      backgroundColor: a === 0 ? faded(theme.danger, 0.35) : faded(theme.success, 0.25 + 0.75 * a),
+                    }}
+                  />
+                ))}
+                <ThemedText type="small" themeColor="textSecondary" style={{ fontSize: 11 }}>
+                  All done
+                </ThemedText>
+              </View>
+            </Card>
+          </>
+        )}
+
         {categories.length > 0 && (
           <>
             <SectionTitle>By category</SectionTitle>
             <Card>
               <BarLegend items={memberLegend} />
-              {categories.map(({ c, value, parts }) => (
+              {categories.map(({ c, value, parts, change }) => (
                 <View key={c.id} style={{ gap: 4, paddingVertical: 4 }}>
-                  <View style={[styles.row, { justifyContent: 'space-between' }]}>
+                  <View style={[styles.row, { justifyContent: 'space-between', gap: 8 }]}>
                     <ThemedText numberOfLines={1} style={{ flex: 1 }}>
                       {c.icon} {c.name}
                     </ThemedText>
+                    {change !== null && change !== 0 && (
+                      <ThemedText type="small" style={{ fontWeight: 700, color: change > 0 ? theme.success : theme.danger }}>
+                        {change > 0 ? '▲' : '▼'} {Math.abs(change)}
+                      </ThemedText>
+                    )}
                     <ScorePill value={value ?? null} />
                   </View>
                   {value != null && <ProgressBar value={value} parts={parts} />}
                 </View>
+              ))}
+            </Card>
+          </>
+        )}
+
+        {routineRows.length > 0 && (
+          <>
+            <SectionTitle>Routines</SectionTitle>
+            <ThemedText type="small" themeColor="textSecondary">
+              Tap one to follow it over time.
+            </ThemedText>
+            <Card style={{ gap: 0, paddingVertical: 4 }}>
+              {routineRows.map(({ r, value, run }, i) => (
+                <Pressable
+                  key={r.id}
+                  onPress={() => router.push({ pathname: '/routine-stats', params: { id: r.id } })}
+                  style={({ pressed }) => [
+                    styles.row,
+                    {
+                      gap: 8,
+                      paddingVertical: 10,
+                      opacity: pressed ? 0.6 : 1,
+                      borderTopWidth: i === 0 ? 0 : StyleSheet.hairlineWidth,
+                      borderTopColor: theme.border,
+                    },
+                  ]}>
+                  <ThemedText numberOfLines={1} style={{ flex: 1 }}>
+                    {data.categoryById.get(r.category_id)?.icon} {r.name}
+                  </ThemedText>
+                  {run >= 2 && (
+                    <ThemedText type="small" themeColor="textSecondary">
+                      🔥 {run}
+                    </ThemedText>
+                  )}
+                  <ScorePill value={value} />
+                  <ThemedText themeColor="textSecondary">›</ThemedText>
+                </Pressable>
               ))}
             </Card>
           </>

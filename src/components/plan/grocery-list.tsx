@@ -30,6 +30,8 @@ export function GroceryList() {
   const [open, setOpen] = useState<Set<GroceryStatus>>(new Set(['need']));
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState<string | null>(null);
+  const [newStore, setNewStore] = useState<string | null>(null);
+  const [newStoreText, setNewStoreText] = useState('');
 
   const problem = loadProblem(groceries);
   if (problem) return <LoadError problem={problem} />;
@@ -45,9 +47,13 @@ export function GroceryList() {
       .map((s) => s.trim())
       .filter(Boolean);
     if (!names.length) return;
+    // A store typed but not confirmed with Done still counts.
+    const store = newStore ?? (newStoreText.trim() ? matchStore(stores, newStoreText) : null);
     setText('');
+    setNewStore(null);
+    setNewStoreText('');
     try {
-      await needGroceries(household.id, names);
+      await needGroceries(household.id, names, null, store);
     } catch (e) {
       showAlert('Could not add', errorMessage(e));
     }
@@ -79,6 +85,19 @@ export function GroceryList() {
   return (
     <>
       <AddBox value={text} onChangeText={setText} onAdd={add} placeholder="Add items to buy, e.g. milk, eggs" />
+      {text.trim() ? (
+        <StoreChoices
+          label="Where from? (optional)"
+          stores={newStore && !stores.includes(newStore) ? [...stores, newStore] : stores}
+          selected={newStore}
+          onPick={(s) => {
+            setNewStore(s);
+            setNewStoreText('');
+          }}
+          text={newStoreText}
+          onChangeText={setNewStoreText}
+        />
+      ) : null}
 
       {all.length === 0 ? (
         <EmptyState
@@ -222,36 +241,66 @@ function GroceryRow({
   );
 }
 
-/** Where to buy it: tap a store you already use, type a new one, or clear it. */
+/** "costco" when "Costco" already exists should land in the same group. */
+const matchStore = (stores: string[], name: string) =>
+  stores.find((s) => s.toLowerCase() === name.trim().toLowerCase()) ?? name.trim();
+
+/** Where to buy an existing item: tap a store you already use, type a new one, or clear it. */
 function StorePicker({ item, stores, onDone }: { item: GroceryItem; stores: string[]; onDone: () => void }) {
-  const theme = useTheme();
   const [text, setText] = useState('');
-  const pick = (store: string | null) => {
-    setGroceryStore(item, store);
-    onDone();
-  };
+  return (
+    <View style={{ paddingBottom: 12 }}>
+      <StoreChoices
+        label="Where do you buy it?"
+        stores={stores}
+        selected={item.store}
+        onPick={(store) => {
+          setGroceryStore(item, store);
+          onDone();
+        }}
+        text={text}
+        onChangeText={setText}
+      />
+    </View>
+  );
+}
+
+/** Store chips plus a box for a new store. Tapping the selected chip, or "Anywhere", clears it. */
+function StoreChoices({
+  label,
+  stores,
+  selected,
+  onPick,
+  text,
+  onChangeText,
+}: {
+  label: string;
+  stores: string[];
+  selected: string | null;
+  onPick: (store: string | null) => void;
+  text: string;
+  onChangeText: (text: string) => void;
+}) {
+  const theme = useTheme();
   const addNew = () => {
-    const name = text.trim();
-    if (!name) return;
-    // "costco" when "Costco" already exists should land in the same group.
-    pick(stores.find((s) => s.toLowerCase() === name.toLowerCase()) ?? name);
+    if (text.trim()) onPick(matchStore(stores, text));
   };
   return (
-    <View style={{ gap: Spacing.two, paddingBottom: 12 }}>
+    <View style={{ gap: Spacing.two }}>
       <ThemedText type="small" themeColor="textSecondary" style={{ fontWeight: 600 }}>
-        Where do you buy it?
+        {label}
       </ThemedText>
       {stores.length > 0 && (
         <View style={styles.wrap}>
           {stores.map((s) => (
-            <Chip key={s} label={s} selected={item.store === s} onPress={() => pick(item.store === s ? null : s)} />
+            <Chip key={s} label={s} selected={selected === s} onPress={() => onPick(selected === s ? null : s)} />
           ))}
-          {item.store && <Chip label="Anywhere" selected={false} onPress={() => pick(null)} />}
+          {selected && <Chip label="Anywhere" selected={false} onPress={() => onPick(null)} />}
         </View>
       )}
       <TextInput
         value={text}
-        onChangeText={setText}
+        onChangeText={onChangeText}
         onSubmitEditing={addNew}
         placeholder={stores.length ? 'Or a new store' : 'e.g. Costco, Food Basics'}
         placeholderTextColor={theme.textSecondary}

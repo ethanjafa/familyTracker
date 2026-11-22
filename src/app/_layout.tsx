@@ -138,6 +138,7 @@ function RootNavigator() {
           <Stack.Screen name="settings/ai" options={{ headerShown: true }} />
           <Stack.Screen name="settings/privacy" options={{ headerShown: true }} />
           <Stack.Screen name="store-mode" options={modal} />
+          <Stack.Screen name="routine-stats" options={modal} />
         </Stack.Protected>
         <Stack.Screen name="auth-callback" />
         {/* The shareable "connect Claude" page: open signed in or out. */}
