@@ -95,7 +95,7 @@ If the typecheck complains about routes like `"/create"`, the generated route ty
 
 ## Tests
 
-Tests live in `__tests__/` and cover the app's rules, not its screens: which days a routine is on and whose turn it is (`schedule`), scores and streaks (`scoring`), coaching feedback (`insights`), to-dos and the planning day, the grocery list, and the small helpers. `mcp-schedule-parity` checks that the Claude connector's copy of the scheduling rules (`supabase/functions/mcp/schedule.ts`) gives the same answers as the app's.
+Tests live in `__tests__/` and cover the app's rules, not its screens: which days a routine is on and whose turn it is (`schedule`), scores and streaks (`scoring`), one routine over time — best streak, weekdays, calendar (`routine-stats`), coaching feedback (`insights`), to-dos and the planning day, the grocery list, and the small helpers. `mcp-schedule-parity` checks that the Claude connector's copy of the scheduling rules (`supabase/functions/mcp/schedule.ts`) gives the same answers as the app's.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs lint, the typecheck and the tests on every push to `main` and on pull requests.
 

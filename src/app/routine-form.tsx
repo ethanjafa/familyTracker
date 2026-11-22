@@ -344,6 +344,13 @@ function RoutineFormBody({
           </>
         )}
 
+        {existing && (
+          <Button
+            title="📊 See how it's going"
+            variant="secondary"
+            onPress={() => router.push({ pathname: '/routine-stats', params: { id: existing.id } })}
+          />
+        )}
         {existing && <RoutineHistory routine={existing} logs={data.logIndex.get(existing.id)} userId={userId} />}
 
         <Button title="Save" onPress={save} loading={busy} disabled={!valid} />
