@@ -54,10 +54,23 @@ describe('needGroceries', () => {
     const count = await needGroceries('h1', ['Milk', ' eggs ']);
     expect(count).toBe(2);
     expect(mockDb.inserted).toEqual([
-      { household_id: 'h1', name: 'Milk', status: 'need', for_label: null },
-      { household_id: 'h1', name: 'eggs', status: 'need', for_label: null },
+      { household_id: 'h1', name: 'Milk', status: 'need', for_label: null, store: null },
+      { household_id: 'h1', name: 'eggs', status: 'need', for_label: null, store: null },
     ]);
     expect(mockDb.updates).toEqual([]);
+  });
+
+  it('puts new and existing items at the store picked when adding', async () => {
+    mockDb.existing = [
+      { id: 'g-milk', name: 'Milk', status: 'have' },
+      { id: 'g-rice', name: 'Rice', status: 'need' },
+    ];
+    expect(await needGroceries('h1', ['Eggs', 'milk', 'rice'], null, ' Costco ')).toBe(2);
+    expect(mockDb.inserted).toEqual([{ household_id: 'h1', name: 'Eggs', status: 'need', for_label: null, store: 'Costco' }]);
+    expect(mockDb.updates).toEqual([
+      { changes: { status: 'need', for_label: null, store: 'Costco' }, ids: ['g-milk'] },
+      { changes: { store: 'Costco' }, ids: ['g-rice'] },
+    ]);
   });
 
   it('moves items you have (or keep in the backlog) back to need instead of duplicating them', async () => {

@@ -26,10 +26,17 @@ export function useGroceries() {
 /**
  * Mark items as needed (from Have or the Backlog), adding any that aren't on the list yet.
  * Items you already need are left alone. Returns how many items newly went on the shopping list.
+ * With a `store`, new items get it and existing ones are moved to it; without one, stores are left as they are.
  */
-export async function needGroceries(householdId: string, names: string[], forLabel: string | null = null) {
+export async function needGroceries(
+  householdId: string,
+  names: string[],
+  forLabel: string | null = null,
+  store: string | null = null,
+) {
   const wanted = wantedNames(names);
   if (!wanted.length) return 0;
+  const storeValue = store?.trim() || null;
 
   const { data: existing, error } = await supabase
     .from('grocery_items')
@@ -40,15 +47,23 @@ export async function needGroceries(householdId: string, names: string[], forLab
 
   const toInsert = wanted.filter(([key]) => !byName.has(key)).map(([, name]) => name);
   const toNeed = wanted.map(([key]) => byName.get(key)).filter((i) => i && i.status !== 'need').map((i) => i!.id);
+  const toMove = storeValue
+    ? wanted.map(([key]) => byName.get(key)).filter((i) => i && i.status === 'need').map((i) => i!.id)
+    : [];
 
   if (toInsert.length) {
-    const { error: e } = await supabase
-      .from('grocery_items')
-      .insert(toInsert.map((name) => ({ household_id: householdId, name, status: 'need', for_label: forLabel })));
+    const { error: e } = await supabase.from('grocery_items').insert(
+      toInsert.map((name) => ({ household_id: householdId, name, status: 'need', for_label: forLabel, store: storeValue })),
+    );
     if (e) throw e;
   }
   if (toNeed.length) {
-    const { error: e } = await supabase.from('grocery_items').update({ status: 'need', for_label: forLabel }).in('id', toNeed);
+    const changes = storeValue ? { status: 'need', for_label: forLabel, store: storeValue } : { status: 'need', for_label: forLabel };
+    const { error: e } = await supabase.from('grocery_items').update(changes).in('id', toNeed);
+    if (e) throw e;
+  }
+  if (toMove.length) {
+    const { error: e } = await supabase.from('grocery_items').update({ store: storeValue }).in('id', toMove);
     if (e) throw e;
   }
   await queryClient.invalidateQueries({ queryKey: ['grocery_items'] });
