@@ -4,6 +4,7 @@ import { setLog } from '@/api/routines';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, styles } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
+import { noteCheckIn } from '@/lib/ask-review';
 import { fromDay } from '@/lib/dates';
 import { assigneesOn, completedBetween, flexibleTarget, isFlexible, periodName, periodStart } from '@/lib/schedule';
 import type { LogStatus, Member, Routine, RoutineCategory, RoutineLog } from '@/lib/types';
@@ -36,7 +37,11 @@ export function RoutineRow({ routine, category, day, logs, streak, userId, membe
 
   const toggle = () => {
     onToggle?.();
-    setLog(routine, day, status ? null : 'done', userId);
+    const ticking = !status;
+    setLog(routine, day, ticking ? 'done' : null, userId).then(() => {
+      // A good moment for the occasional store rating popup: right after something got done.
+      if (ticking) noteCheckIn();
+    });
   };
 
   const details: string[] = [...(dayLabel ? [dayLabel] : []), `${category.icon} ${category.name}`, ...(note ? [note] : [])];
