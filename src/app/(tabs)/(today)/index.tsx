@@ -8,6 +8,8 @@ import { useMealPlans, useMeals } from '@/api/meals';
 import { useProjectItems, useProjects } from '@/api/projects';
 import { Dashboard, type Tile } from '@/components/dashboard';
 import { GetStarted, type Step } from '@/components/get-started';
+import { HowItWorks } from '@/components/how-it-works';
+import { StarterRoutines } from '@/components/starter-routines';
 import { DraggableList } from '@/components/draggable-list';
 import { RoutineRow } from '@/components/routine-row';
 import { TodoRow } from '@/components/todo-row';
@@ -28,12 +30,14 @@ import { Radius, Spacing } from '@/constants/theme';
 import { useRoutineData } from '@/hooks/use-routine-data';
 import { useTheme } from '@/hooks/use-theme';
 import { toDay } from '@/lib/dates';
+import { getFlag, setFlag } from '@/lib/device-flags';
 import { assigneesOn, isDueToday, wasPlannedOn } from '@/lib/schedule';
 import { isWeekPlanned, planningDayOf } from '@/lib/planning';
 import { loadProblem } from '@/lib/load-problem';
 import { mealSlotOf } from '@/lib/meal-routines';
 import { refreshReminders, useRemindersOn } from '@/lib/reminders';
 import { sortTodos, todoDay } from '@/lib/projects';
+import { userRoutines } from '@/lib/starter';
 import { routinesFor, streak } from '@/lib/scoring';
 import { applyOrder, loadOrder, mergeOrder, saveOrder } from '@/lib/today-order';
 import type { MealSlot, ProjectItem, Routine } from '@/lib/types';
@@ -44,6 +48,8 @@ type Filter = 'mine' | 'all';
 
 /** How many days back the Missed section looks. Older days can be fixed in the routine's history. */
 const MISSED_DAYS = 3;
+const STARTER_FLAG = 'starter-routines-hidden';
+const HOW_FLAG = 'how-it-works-seen';
 
 const greeting = (d: Date) => (d.getHours() < 12 ? 'Good morning' : d.getHours() < 18 ? 'Good afternoon' : 'Good evening');
 
@@ -58,6 +64,9 @@ export default function TodayScreen() {
   const meals = useMeals();
   const mealPlans = useMealPlans();
   const groceries = useGroceries();
+  // First-run cards, each dismissed for good on this device.
+  const [starterHidden, setStarterHidden] = useState(() => getFlag(STARTER_FLAG));
+  const [howHidden, setHowHidden] = useState(() => getFlag(HOW_FLAG));
   const [filter, setFilter] = useState<Filter>('mine');
   // Reminders are switched on in Settings; this updates the moment they change, so the
   // "Turn on reminders" step ticks (and the checklist can close) without a refresh.
@@ -160,8 +169,10 @@ export default function TodayScreen() {
   const planned = isWeekPlanned(household, data.logIndex, now);
   const planningToday = getDay(now) === planningDayOf(household);
 
-  // First-run checklist: each step is done once the real thing exists.
-  const ownRoutines = data.routines.filter((r) => r.id !== household.planning_routine_id);
+  // First-run checklist: each step is done once the real thing exists. "Plan the week together",
+  // "Make lunch" and "Cook dinner" come with every family, so they don't count as adding one.
+  const ownRoutines = userRoutines(household, data.routines);
+  const showStarter = !starterHidden && ownRoutines.length === 0;
   const steps: Step[] = [
     {
       title: 'Add a routine or to-do',
@@ -224,6 +235,25 @@ export default function TodayScreen() {
           <Loading />
         ) : (
           <>
+            {showStarter && (
+              <StarterRoutines
+                householdId={household.id}
+                categories={data.categories}
+                onDismiss={() => {
+                  setFlag(STARTER_FLAG);
+                  setStarterHidden(true);
+                }}
+              />
+            )}
+            {/* After the starter card, and only for people still getting going (not long-time users). */}
+            {!howHidden && !showStarter && steps.some((s) => !s.done) && (
+              <HowItWorks
+                onDismiss={() => {
+                  setFlag(HOW_FLAG);
+                  setHowHidden(true);
+                }}
+              />
+            )}
             <GetStarted steps={steps} />
 
             <SectionTitle>Dashboard</SectionTitle>
