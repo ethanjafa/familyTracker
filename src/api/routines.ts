@@ -5,6 +5,7 @@ import { toDay, weekStart } from '@/lib/dates';
 import { showAlert } from '@/lib/dialogs';
 import { categoryIcon } from '@/lib/icons';
 import { queryClient } from '@/lib/query-client';
+import type { StarterGroup } from '@/lib/starter';
 import { supabase } from '@/lib/supabase';
 import type { LogStatus, Routine, RoutineCategory, RoutineLog } from '@/lib/types';
 import { useHousehold } from '@/providers/household-provider';
@@ -129,6 +130,14 @@ export async function addCategoryWithRoutines(
   if (error) throw error;
   await addRoutines(category.household_id, data.id, routines, privateTo);
   await queryClient.invalidateQueries({ queryKey: ['routine_categories'] });
+}
+
+/** The routines picked right after setup, each in its category (made if the family doesn't have it). */
+export async function addStarterRoutines(householdId: string, groups: StarterGroup[]) {
+  for (const g of groups) {
+    if (g.categoryId) await addRoutines(householdId, g.categoryId, g.routines);
+    else await addCategoryWithRoutines({ household_id: householdId, name: g.template.name, icon: g.template.icon }, g.routines);
+  }
 }
 
 /** Deleting removes the routine and all of its check-ins from every scorecard. */

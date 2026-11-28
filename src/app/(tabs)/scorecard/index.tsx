@@ -9,6 +9,8 @@ import { PieChart } from '@/components/pie-chart';
 import { ThemedText } from '@/components/themed-text';
 import {
   BarLegend,
+  Button,
+  EmptyState,
   type BarPart,
   BarParts,
   Card,
@@ -30,6 +32,7 @@ import { loadProblem } from '@/lib/load-problem';
 import { buildInsights } from '@/lib/insights';
 import { categoryStats } from '@/lib/projects';
 import { calendarWeeks, dailyScore } from '@/lib/routine-stats';
+import { userRoutines } from '@/lib/starter';
 import { assigneesOn, isFlexible } from '@/lib/schedule';
 import { band, creditByPerson, familyRoutines, pct, routinesFor, scoreRoutine, scoreRoutines, streak } from '@/lib/scoring';
 import { useHousehold } from '@/providers/household-provider';
@@ -43,7 +46,7 @@ const ANYONE = 'anyone';
 export default function ScorecardScreen() {
   const theme = useTheme();
   const bandColor = useBandColor();
-  const { userId, members, memberById, memberColor } = useHousehold();
+  const { household, userId, members, memberById, memberColor } = useHousehold();
   const data = useRoutineData();
   const projects = useProjects();
   const items = useProjectItems();
@@ -54,6 +57,23 @@ export default function ScorecardScreen() {
   const problem = data.problem ?? loadProblem(projects, items);
   if (problem) return <LoadError problem={problem} />;
   if (data.isLoading || projects.isPending || items.isPending) return <Loading />;
+
+  // Nothing of the family's own to score yet: say what this tab will show and where to start.
+  if (userRoutines(household, data.routines).length === 0 && !(items.data ?? []).length) {
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Track' }} />
+        <Screen>
+          <EmptyState
+            icon="📊"
+            title="Your week shows up here"
+            body="Add routines, share them out in Assign, and tick them off on Today. Track then shows how the week went, who did what, and which routines slip."
+            action={<Button title="Add routines" onPress={() => router.push('/goals')} />}
+          />
+        </Screen>
+      </>
+    );
+  }
 
   const now = new Date();
   const from = weekStart(now);
