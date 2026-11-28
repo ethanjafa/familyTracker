@@ -12,6 +12,7 @@ import { confirmAsync, showAlert } from '@/lib/dialogs';
 import { errorMessage } from '@/lib/errors';
 import { PLANNING_DAY_NAMES, planningDayOf } from '@/lib/planning';
 import { refreshReminders } from '@/lib/reminders';
+import { inviteMessage } from '@/lib/store-links';
 import type { Member } from '@/lib/types';
 import { useHousehold } from '@/providers/household-provider';
 
@@ -30,9 +31,7 @@ export default function SettingsScreen() {
     setBusy('invite');
     try {
       const code = await createInvite(household.id);
-      await Share.share({
-        message: `Join "${household.name}" on WhoseTurn: open the app, sign in, choose "Join with code" and enter ${code} (valid for 7 days).`,
-      });
+      await Share.share({ message: inviteMessage(household.name, code) });
     } catch (e) {
       showAlert('Could not create invite', errorMessage(e));
     } finally {
