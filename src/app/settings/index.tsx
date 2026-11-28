@@ -1,6 +1,6 @@
 import { router, Stack } from 'expo-router';
 import { useState } from 'react';
-import { Linking, Pressable, Share, View } from 'react-native';
+import { Linking, Platform, Pressable, Share, View } from 'react-native';
 
 import { createInvite, removeMember, setPlanningDay, updateHousehold, updateProfile } from '@/api/household';
 import { ReminderSettings } from '@/components/reminder-settings';
@@ -12,7 +12,7 @@ import { confirmAsync, showAlert } from '@/lib/dialogs';
 import { errorMessage } from '@/lib/errors';
 import { PLANNING_DAY_NAMES, planningDayOf } from '@/lib/planning';
 import { refreshReminders } from '@/lib/reminders';
-import { inviteMessage } from '@/lib/store-links';
+import { inviteMessage, rateUrl, storeUrl } from '@/lib/store-links';
 import type { Member } from '@/lib/types';
 import { useHousehold } from '@/providers/household-provider';
 
@@ -156,6 +156,18 @@ export default function SettingsScreen() {
             Tell the developer what works, what doesn’t, or what you’d like next. Only the developer sees it.
           </ThemedText>
           <Button title="Send private feedback" variant="secondary" onPress={() => Linking.openURL(FEEDBACK_URL)} />
+          {/* Ratings are for the store apps; the web app has no store page to rate. */}
+          {Platform.OS !== 'web' && (
+            <>
+              <ThemedText type="small" themeColor="textSecondary">
+                Enjoying it? A rating helps other families find WhoseTurn.
+              </ThemedText>
+              <Button
+                title={`⭐ Rate WhoseTurn on ${Platform.OS === 'ios' ? 'the App Store' : 'Google Play'}`}
+                onPress={() => Linking.openURL(rateUrl(Platform.OS)).catch(() => Linking.openURL(storeUrl(Platform.OS)))}
+              />
+            </>
+          )}
         </Card>
 
         <SectionTitle>Account</SectionTitle>

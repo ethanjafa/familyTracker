@@ -1,6 +1,6 @@
 import { getTemplate } from '@/lib/suggestions';
 import { STARTER_DEFAULTS, STARTER_PICKS, starterGroups, userRoutines } from '@/lib/starter';
-import { APP_STORE_URL, inviteMessage, PLAY_STORE_URL } from '@/lib/store-links';
+import { APP_STORE_URL, inviteMessage, PLAY_STORE_URL, rateUrl, storeUrl } from '@/lib/store-links';
 import type { Household } from '@/lib/types';
 
 import { category, routine } from './factories';
@@ -58,5 +58,13 @@ describe('inviteMessage', () => {
     expect(text).toContain('AB12CD');
     expect(text).toContain(APP_STORE_URL);
     expect(text).toContain(PLAY_STORE_URL);
+  });
+});
+
+describe('rating links', () => {
+  it('opens the review sheet on iPhone and the Play Store app on Android', () => {
+    expect(rateUrl('ios')).toBe(`${APP_STORE_URL}?action=write-review`);
+    expect(rateUrl('android')).toBe('market://details?id=com.ehsanjafarzadeh.whoseturn');
+    expect(storeUrl('android')).toBe(PLAY_STORE_URL);
   });
 });
