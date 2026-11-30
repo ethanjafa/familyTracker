@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { planMeal, saveMeal, setCook, unplanMeal, useMealPlans, useMeals } from '@/api/meals';
+import { useRoutines } from '@/api/routines';
 import { DayChips, PersonChips } from '@/components/plan/pickers';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, Button, Card, Chip, HeaderButton, IconTile, Label, LoadError, Loading, SectionTitle, styles } from '@/components/ui';
@@ -15,6 +16,7 @@ import { showAlert } from '@/lib/dialogs';
 import { errorMessage } from '@/lib/errors';
 import { loadProblem } from '@/lib/load-problem';
 import { MEAL_IDEAS } from '@/lib/meal-ideas';
+import { defaultCookOn } from '@/lib/meal-routines';
 import type { Meal, MealPlan, MealSlot } from '@/lib/types';
 import { useHousehold } from '@/providers/household-provider';
 
@@ -32,6 +34,7 @@ export function MealPlanner({ days }: { days: Date[] }) {
   const { household, memberById } = useHousehold();
   const meals = useMeals();
   const plans = useMealPlans();
+  const routines = useRoutines();
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -43,6 +46,11 @@ export function MealPlanner({ days }: { days: Date[] }) {
   const keys = days.map(toDay);
   const weekPlans = (plans.data ?? []).filter((p) => keys.includes(p.plan_date));
   const planAt = (day: string, slot: MealSlot) => weekPlans.find((p) => p.plan_date === day && p.slot === slot);
+  // The "Make lunch" / "Cook dinner" routine's usual cook that day, when no one is picked.
+  const usualCook = (day: string, slot: MealSlot) => {
+    const id = slot === 'lunch' ? household.lunch_routine_id : household.dinner_routine_id;
+    return defaultCookOn((routines.data ?? []).find((r) => r.id === id), fromDay(day));
+  };
   // Where each meal is already planned this week. A meal can go on several days (fish twice a week).
   const thisWeek = new Map<string, string[]>();
   for (const p of [...weekPlans].sort((a, b) => a.plan_date.localeCompare(b.plan_date) || a.slot.localeCompare(b.slot))) {
@@ -113,6 +121,7 @@ export function MealPlanner({ days }: { days: Date[] }) {
                 <View style={{ flex: 1, gap: 2 }}>
                   {SLOTS.map((s) => {
                     const plan = planAt(key, s.slot);
+                    const cook = plan?.cook_id ?? usualCook(key, s.slot);
                     const meal = plan?.meal_id ? mealById.get(plan.meal_id) : undefined;
                     const id = `${s.slot}:${key}`;
                     return (
@@ -130,7 +139,7 @@ export function MealPlanner({ days }: { days: Date[] }) {
                             ＋ {s.label}
                           </ThemedText>
                         )}
-                        {plan?.cook_id && <Avatar profile={memberById.get(plan.cook_id)?.profile} size={22} />}
+                        {cook && <Avatar profile={memberById.get(cook)?.profile} size={22} />}
                       </Pressable>
                     );
                   })}
@@ -140,6 +149,10 @@ export function MealPlanner({ days }: { days: Date[] }) {
                 <SlotEditor
                   slot={openSlot}
                   plan={planAt(key, openSlot.slot)}
+                  usualCookName={(() => {
+                    const id = usualCook(key, openSlot.slot);
+                    return id ? memberById.get(id)?.profile.display_name : undefined;
+                  })()}
                   backlog={backlog}
                   onPick={(m) => place(m, key, openSlot.slot)}
                   onDone={() => setOpen(null)}
@@ -233,12 +246,15 @@ export function MealPlanner({ days }: { days: Date[] }) {
 function SlotEditor({
   slot,
   plan,
+  usualCookName,
   backlog,
   onPick,
   onDone,
 }: {
   slot: (typeof SLOTS)[number];
   plan: MealPlan | undefined;
+  /** The routine's default cook that day, used when nobody is picked. */
+  usualCookName?: string;
   backlog: Meal[];
   onPick: (meal: Meal) => void;
   onDone: () => void;
@@ -249,7 +265,7 @@ function SlotEditor({
       {plan?.meal_id ? (
         <>
           <Label>Who&apos;s making {slot.label.toLowerCase()}</Label>
-          <PersonChips value={plan.cook_id} onChange={(id) => setCook(plan, id).catch(fail)} noneLabel="Not decided" />
+          <PersonChips value={plan.cook_id} onChange={(id) => setCook(plan, id).catch(fail)} noneLabel={usualCookName ? `Usual (${usualCookName})` : 'Not decided'} />
           <Pressable
             onPress={() => unplanMeal(plan.id).then(onDone, fail)}
             hitSlop={8}

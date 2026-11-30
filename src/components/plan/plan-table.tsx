@@ -13,7 +13,7 @@ import { toDay } from '@/lib/dates';
 import { confirmAsync, showAlert } from '@/lib/dialogs';
 import { errorMessage } from '@/lib/errors';
 import { loadProblem } from '@/lib/load-problem';
-import { mealSlotOf } from '@/lib/meal-routines';
+import { defaultCookOn, mealSlotOf } from '@/lib/meal-routines';
 import { sortTodos, todoDay } from '@/lib/projects';
 import { assigneesOn, periodStart, plannedOn, usualAssigneesOn, usualDueOn } from '@/lib/schedule';
 import type { MealSlot, Member, Routine, RoutineCategory } from '@/lib/types';
@@ -132,13 +132,16 @@ export function PlanTable({ days }: { days: Date[] }) {
     };
   };
   // Who cooks lunch and dinner each day. Shown as the "Make lunch" / "Cook dinner" routine's row.
-  const mealRow = (slot: MealSlot, title: string, key: string): Row => {
+  // A cook picked for the day wins; otherwise the routine's default owner on its default days.
+  const mealRow = (slot: MealSlot, title: string, key: string, routine?: Routine): Row => {
     const byDay = new Map(
       (mealPlans.data ?? []).filter((p) => p.slot === slot && keys.includes(p.plan_date)).map((p) => [p.plan_date, p]),
     );
-    const cells: Cell[] = keys.map((k) => {
-      const cook = byDay.get(k)?.cook_id;
-      return cook ? { kind: 'owner', userId: cook } : { kind: 'open' };
+    const defaults = days.map((d) => defaultCookOn(routine, d));
+    const cookOn = (i: number) => byDay.get(keys[i])?.cook_id ?? defaults[i];
+    const cells: Cell[] = keys.map((k, i) => {
+      const cook = cookOn(i);
+      return cook ? { kind: 'owner', userId: cook, changed: !!defaults[i] && cook !== defaults[i] } : { kind: 'open' };
     });
     return {
       key,
@@ -148,8 +151,16 @@ export function PlanTable({ days }: { days: Date[] }) {
       needs: cells.some((c, i) => c.kind === 'open' && upcoming(days[i])),
       cells,
       onPress: (i) => {
-        const plan = byDay.get(keys[i]);
-        setMealCook(household.id, keys[i], slot, nextPerson(plan?.cook_id ?? null, members)).catch(fail);
+        const fallback = defaults[i];
+        if (!fallback) {
+          // No default that day: cycle through everyone, then nobody.
+          setMealCook(household.id, keys[i], slot, nextPerson(byDay.get(keys[i])?.cook_id ?? null, members)).catch(fail);
+          return;
+        }
+        // A default cook: cycle through everyone and back round; landing on the default clears the pick.
+        const ids = members.map((m) => m.user_id);
+        const next = ids[(ids.indexOf(cookOn(i) ?? fallback) + 1) % ids.length];
+        setMealCook(household.id, keys[i], slot, next === fallback ? null : next).catch(fail);
       },
     };
   };
@@ -162,7 +173,7 @@ export function PlanTable({ days }: { days: Date[] }) {
       .filter((r) => r.category_id === c.id)
       .map((r) => {
         const slot = mealSlotOf(household, r.id);
-        return slot ? mealRow(slot, r.name, r.id) : routineRow(r, c);
+        return slot ? mealRow(slot, r.name, r.id, r) : routineRow(r, c);
       }),
   );
   // A family without those routines (before the update, or after deleting one) still picks cooks here.

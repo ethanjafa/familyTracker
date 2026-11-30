@@ -1,13 +1,13 @@
 import { setMealCook } from '@/api/meals';
 import { friendlyLoadError, loadProblem } from '@/lib/load-problem';
-import { mealSlotOf, withMealCooks } from '@/lib/meal-routines';
+import { defaultCookOn, mealSlotOf, withMealCooks } from '@/lib/meal-routines';
 import { queryClient } from '@/lib/query-client';
-import { isDueToday, wasPlannedOn } from '@/lib/schedule';
-import { indexLogs, routinesFor, scoreRoutine } from '@/lib/scoring';
+import { assigneesOn, isDueToday, wasPlannedOn } from '@/lib/schedule';
+import { creditByPerson, indexLogs, routinesFor, scoreRoutine } from '@/lib/scoring';
 import type { Household, MealPlan } from '@/lib/types';
 import { hasPending, inOrder } from '@/lib/write-queue';
 
-import { at, category, day, doneOn, routine } from './factories';
+import { at, category, day, doneOn, log, routine } from './factories';
 
 // A stand-in for the meal_plans table that behaves like the real one: one row per day and slot.
 const mockDb = {
@@ -237,8 +237,9 @@ describe('load problems', () => {
 
 describe('meal routines ("Make lunch" and "Cook dinner")', () => {
   const household: Household = { id: 'h1', name: 'Home', lunch_routine_id: 'lunch', dinner_routine_id: 'dinner' };
-  const lunch = routine({ id: 'lunch', name: 'Make lunch', schedule: { type: 'daily' }, assignee_ids: ['ben'], start_date: '2026-11-01' });
-  const dinner = routine({ id: 'dinner', name: 'Cook dinner', start_date: '2026-11-01' });
+  // Lunch has defaults ("every weekday, Ben"); dinner has none, as every family starts.
+  const lunch = routine({ id: 'lunch', name: 'Make lunch', schedule: { type: 'weekdays', days: [1, 2, 3, 4, 5] }, assignee_ids: ['ben'], start_date: '2026-11-01' });
+  const dinner = routine({ id: 'dinner', name: 'Cook dinner', schedule: { type: 'weekdays', days: [] }, start_date: '2026-11-01' });
   const dishes = routine({ id: 'dishes', assignee_ids: ['ana'] });
   const cooks = [
     mealPlan({ id: 'a', plan_date: '2026-11-11', cook_id: 'ben' }),
@@ -266,10 +267,27 @@ describe('meal routines ("Make lunch" and "Cook dinner")', () => {
     expect(isDueToday(dinnerR, undefined, day('2026-11-14'))).toBe(false); // nothing planned
   });
 
-  it('ignores whatever days or owners the routine itself was given', () => {
-    // Lunch was saved as "every day, Ben", but only the 12th has a cook.
-    expect(isDueToday(lunchR, undefined, day('2026-11-12'))).toBe(true);
-    expect(isDueToday(lunchR, undefined, day('2026-11-13'))).toBe(false);
+  it('follows its own default days and owner, with a picked cook winning that day', () => {
+    // Lunch is "every weekday, Ben"; the 12th has Ben picked too, and the weekend has no lunch.
+    expect(isDueToday(lunchR, undefined, day('2026-11-13'))).toBe(true);
+    expect(assigneesOn(lunchR, day('2026-11-13'))).toEqual(['ben']);
+    expect(isDueToday(lunchR, undefined, day('2026-11-14'))).toBe(false);
+    const anaOnFriday = withMealCooks([lunch], [mealPlan({ id: 'x', plan_date: '2026-11-13', slot: 'lunch', cook_id: 'ana' })], household)[0];
+    expect(assigneesOn(anaOnFriday, day('2026-11-13'))).toEqual(['ana']);
+  });
+
+  it('gives the default cook for a day, or nobody', () => {
+    expect(defaultCookOn(lunch, day('2026-11-13'))).toBe('ben');
+    expect(defaultCookOn(lunch, day('2026-11-14'))).toBeNull(); // Saturday isn't a lunch day
+    expect(defaultCookOn(dinner, day('2026-11-13'))).toBeNull();
+    expect(defaultCookOn(undefined, day('2026-11-13'))).toBeNull();
+  });
+
+  it('counts a check-in for the owner that day, whoever ticks it', () => {
+    // Ben ticks off the dinner Ana cooked on the 12th: it's Ana's.
+    const logs = indexLogs([log('dinner', '2026-11-12', 'done', 'ben')]);
+    expect(creditByPerson([dinnerR], logs, day('2026-11-09'), day('2026-11-15'))).toEqual(new Map([['ana', 1]]));
+    expect(scoreRoutine({ ...dinnerR, scoredFor: 'ana' }, logs, day('2026-11-12'), day('2026-11-12'), TODAY)).toEqual({ expected: 1, achieved: 1 });
   });
 
   it("puts it on the cook's own list, not on everyone's", () => {

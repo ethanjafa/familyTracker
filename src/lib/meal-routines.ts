@@ -1,11 +1,12 @@
-import type { Household, MealPlan, MealSlot, Routine, RoutinePlan, Schedule } from '@/lib/types';
+import { usualAssigneesOn, usualDueOn } from '@/lib/schedule';
+import type { Household, MealPlan, MealSlot, Routine, RoutinePlan } from '@/lib/types';
 
 /**
  * "Make lunch" and "Cook dinner" are real routines every family has, so cooking can be ticked off
- * on Today and counts towards scores. They have no days of their own: who cooks is chosen on the
- * Assign page (stored with the meal plan), and the routine is on exactly the days that have a cook.
+ * on Today and counts towards scores. Like any routine they can have default days and owners (set in
+ * the Routines tab); a cook picked on Assign or in the meal planner wins for that day. They start
+ * with no days, so until a family sets defaults they're on exactly the days that have a cook.
  */
-const NO_DAYS: Schedule = { type: 'weekdays', days: [] };
 
 /** Which meal a routine stands for, or null for an ordinary routine. */
 export function mealSlotOf(household: Household, routineId: string): MealSlot | null {
@@ -14,7 +15,13 @@ export function mealSlotOf(household: Household, routineId: string): MealSlot | 
   return null;
 }
 
-/** Meal routines get their days and owners from the meal plan's cooks; other routines pass through. */
+/** Who cooks by default on a day: the meal routine's usual owner, when its default days include that day. */
+export function defaultCookOn(routine: Routine | undefined, day: Date): string | null {
+  if (!routine || !usualDueOn(routine, day)) return null;
+  return usualAssigneesOn(routine, day)[0] ?? null;
+}
+
+/** Meal routines: a picked cook overrides that day; other days follow their defaults. Other routines pass through. */
 export function withMealCooks(routines: Routine[], mealPlans: MealPlan[], household: Household): Routine[] {
   return routines.map((r) => {
     const slot = mealSlotOf(household, r.id);
@@ -31,6 +38,7 @@ export function withMealCooks(routines: Routine[], mealPlans: MealPlan[], househ
         assignee_id: p.cook_id,
       });
     }
-    return { ...r, schedule: NO_DAYS, assignee_ids: [], day_assignees: {}, plans };
+    // The meal plan's cooks replace any Assign changes: for these routines, Assign sets the cook.
+    return { ...r, plans };
   });
 }

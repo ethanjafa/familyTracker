@@ -305,8 +305,13 @@ Deno.serve(
             routines.map((r) => ({
               id: r.id,
               name: r.name,
-              schedule: mealSlotOf(f, r.id) ? 'On days with a cook (see get_week_plan)' : describeSchedule(r.schedule),
-              owners: mealSlotOf(f, r.id) ? [] : r.assignee_ids.map((id) => nameOf(f.members, id)),
+              // Lunch and dinner: their default days and cooks; a cook picked for a day wins (see get_week_plan).
+              schedule: !mealSlotOf(f, r.id)
+                ? describeSchedule(r.schedule)
+                : describeSchedule(r.schedule)
+                  ? `${describeSchedule(r.schedule)}, plus any day with a cook picked (see get_week_plan)`
+                  : 'On days with a cook (see get_week_plan)',
+              owners: r.assignee_ids.map((id) => nameOf(f.members, id)),
               personal: !!r.private_to,
               category: r.category,
             })),

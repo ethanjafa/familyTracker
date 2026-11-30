@@ -106,13 +106,11 @@ export function mealSlotOf(ids: MealRoutineIds, routineId: string): MealSlot | n
   return null;
 }
 
-/** A meal routine as the schedule rules should see it: never on by itself, nobody by default. */
-export const asMealRoutine = <R extends Routine>(r: R): R => ({
-  ...r,
-  schedule: { type: 'weekdays', days: [] },
-  assignee_ids: [],
-  day_assignees: null,
-});
+/**
+ * A meal routine as the schedule rules should see it: its own default days and owners (it starts
+ * with none), with a day's picked cook overriding them through cookPlan.
+ */
+export const asMealRoutine = <R extends Routine>(r: R): R => r;
 
 /** The cook of a day's meal as that day's plan (undefined when nobody is cooking). */
 export const cookPlan = (cookId: string | null | undefined): Plan | undefined =>

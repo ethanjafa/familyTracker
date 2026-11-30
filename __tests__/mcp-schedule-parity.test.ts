@@ -121,17 +121,26 @@ describe('MCP meal routines match the app', () => {
     expect(mcp.mealSlotOf({}, 'dinner')).toBeNull();
   });
 
-  it('puts dinner on the same days, with the same cook', () => {
-    // Saved as "every day, Ana": both sides must ignore that and follow the cooks.
-    const saved = { id: 'dinner', schedule: { type: 'daily' } as Schedule, assignee_ids: ['ana'], start_date: '2026-01-01' };
+  const check = (saved: { id: string; schedule: Schedule; assignee_ids: string[]; start_date: string }) => {
     const [app] = withMealCooks([routine(saved)], mealPlans, household);
     const server = mcp.asMealRoutine({ ...saved, name: 'Cook dinner', day_assignees: null, private_to: null });
-
     for (const d of DAYS) {
       const fromServer = mcp.onDay(server, d, mcp.cookPlan(cooks[d]));
       const planned = plannedOn(app, fromDay(d));
       expect({ day: d, ...fromServer }).toEqual({ day: d, planned, who: planned ? assigneesOn(app, fromDay(d)) : [] });
     }
-    expect(DAYS.filter((d) => mcp.onDay(server, d, mcp.cookPlan(cooks[d])).planned)).toEqual(['2026-11-09', '2026-11-11']);
+    return (d: string) => mcp.onDay(server, d, mcp.cookPlan(cooks[d]));
+  };
+
+  it('with no default days, puts dinner on the days with a cook only', () => {
+    const on = check({ id: 'dinner', schedule: { type: 'weekdays', days: [] }, assignee_ids: [], start_date: '2026-01-01' });
+    expect(DAYS.filter((d) => on(d).planned)).toEqual(['2026-11-09', '2026-11-11']);
+  });
+
+  it('with defaults ("every day, Ana"), a picked cook wins and other days fall back to Ana', () => {
+    const on = check({ id: 'dinner', schedule: { type: 'daily' }, assignee_ids: ['ana'], start_date: '2026-01-01' });
+    expect(on('2026-11-11')).toEqual({ planned: true, who: ['ben'] });
+    expect(on('2026-11-12')).toEqual({ planned: true, who: ['ana'] }); // a row with no cook keeps the default
+    expect(on('2026-11-14')).toEqual({ planned: true, who: ['ana'] });
   });
 });

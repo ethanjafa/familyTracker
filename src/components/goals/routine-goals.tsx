@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 
-import { addRoutines } from '@/api/routines';
+import { addRoutines, setLog } from '@/api/routines';
 import { ThemedText } from '@/components/themed-text';
 import {
   Avatar,
@@ -21,10 +21,11 @@ import {
 import { Radius, Spacing } from '@/constants/theme';
 import { useRoutineData } from '@/hooks/use-routine-data';
 import { useTheme } from '@/hooks/use-theme';
-import { weekStart } from '@/lib/dates';
+import { noteCheckIn } from '@/lib/ask-review';
+import { toDay, weekStart } from '@/lib/dates';
 import { showAlert } from '@/lib/dialogs';
 import { mealSlotOf } from '@/lib/meal-routines';
-import { describeSchedule, hasDayAssignees } from '@/lib/schedule';
+import { assigneesOn, describeSchedule, hasDayAssignees, isDueToday } from '@/lib/schedule';
 import { pct, scoreRoutine, scoreRoutines, streak } from '@/lib/scoring';
 import { type RoutineTemplate, suggestedCategories, suggestedRoutines } from '@/lib/suggestions';
 import type { Routine, RoutineCategory } from '@/lib/types';
@@ -218,15 +219,28 @@ function SuggestedCategories({ categories }: { categories: RoutineCategory[] }) 
 
 function RoutineLine({ routine, logIndex }: { routine: Routine; logIndex: ReturnType<typeof useRoutineData>['logIndex'] }) {
   const theme = useTheme();
-  const { memberById, household } = useHousehold();
+  const { memberById, household, userId } = useHousehold();
   const now = new Date();
+  const today = toDay(now);
+  const logs = logIndex.get(routine.id);
+  const todayStatus = logs?.get(today)?.status;
+  // Due today (or already ticked): it can be ticked off here too. It counts for whoever owns it today.
+  const canTick = isDueToday(routine, logs, now);
+  const owner = assigneesOn(routine, now)[0];
+  const ownerName = owner ? (owner === userId ? 'you' : memberById.get(owner)?.profile.display_name) : undefined;
+  const tick = () => {
+    const ticking = !todayStatus;
+    setLog(routine, today, ticking ? 'done' : null, userId).then(() => {
+      if (ticking) noteCheckIn();
+    });
+  };
   const week = pct(scoreRoutine(routine, logIndex, weekStart(now), now));
   const s = streak(routine, logIndex, now);
   const turns = hasDayAssignees(routine);
   const people = turns ? [...new Set(Object.values(routine.day_assignees ?? {}))] : routine.assignee_ids;
   const details = [
-    // Lunch and dinner have no days of their own: they follow the cooks picked on Assign.
-    mealSlotOf(household, routine.id) ? 'On days with a cook (set in Assign)' : describeSchedule(routine.schedule),
+    // Lunch and dinner start with no days: until defaults are set, they follow the cooks picked on Assign.
+    describeSchedule(routine.schedule) || (mealSlotOf(household, routine.id) ? 'On days with a cook (set in Assign)' : ''),
     turns ? 'Takes turns' : '',
     s >= 2 ? `🔥 ${s}` : '',
   ].filter(Boolean);
@@ -255,6 +269,26 @@ function RoutineLine({ routine, logIndex }: { routine: Routine; logIndex: Return
         </View>
       )}
       <ScorePill value={week} />
+      {canTick && (
+        <Pressable
+          onPress={tick}
+          hitSlop={8}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: !!todayStatus }}
+          accessibilityLabel={`${routine.name} done today${ownerName ? `, counts for ${ownerName}` : ''}`}
+          style={({ pressed }) => [
+            local.check,
+            {
+              borderColor: todayStatus ? theme.success : theme.backgroundSelected,
+              backgroundColor: todayStatus ? theme.success : 'transparent',
+              opacity: pressed ? 0.6 : 1,
+            },
+          ]}>
+          <ThemedText style={{ color: theme.onTint, fontWeight: 800, fontSize: 14, lineHeight: 18 }}>
+            {todayStatus === 'partial' ? '½' : todayStatus === 'skipped' ? '–' : todayStatus ? '✓' : ''}
+          </ThemedText>
+        </Pressable>
+      )}
     </Pressable>
   );
 }
@@ -281,6 +315,14 @@ const local = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: Spacing.three,
     borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  check: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   dot: {
     width: 6,
