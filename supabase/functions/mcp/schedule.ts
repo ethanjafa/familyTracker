@@ -93,8 +93,8 @@ export function onDay(r: Routine, day: string, plan?: Plan) {
   return { planned, who: planned ? who : [] };
 }
 
-// "Make lunch" and "Cook dinner" (src/lib/meal-routines.ts): routines every family has, with no
-// days of their own. They are on exactly the days the meal plan has a cook for.
+// "Make lunch" and "Cook dinner" (src/lib/meal-routines.ts): routines every family has. They start
+// with no days; any default days and cooks apply, and a cook picked in the meal plan wins that day.
 
 export type MealSlot = 'lunch' | 'dinner';
 export type MealRoutineIds = { lunch_routine_id?: string | null; dinner_routine_id?: string | null };

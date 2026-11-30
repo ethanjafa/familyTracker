@@ -52,7 +52,7 @@ async function family(supabase: SupabaseClient, me: string) {
     id: mine.household_id as string,
     name: household.name as string,
     members,
-    // The "Make lunch" and "Cook dinner" routines: on the days the meal plan has a cook.
+    // The "Make lunch" and "Cook dinner" routines: their defaults, with the meal plan's cooks winning.
     lunch_routine_id: (household.lunch_routine_id ?? null) as string | null,
     dinner_routine_id: (household.dinner_routine_id ?? null) as string | null,
   };
@@ -385,7 +385,7 @@ Deno.serve(
         'get_week_plan',
         {
           description:
-            'The Assign table for one week (Monday to Sunday): for each routine, who does it on each day ("nobody yet" = still to assign), the planned lunches and dinners with their cooks, plus to-dos due that week. "Make lunch" and "Cook dinner" are on the days that have a cook. Pass any date in the week (YYYY-MM-DD, the person’s local date).',
+            'The Assign table for one week (Monday to Sunday): for each routine, who does it on each day ("nobody yet" = still to assign), the planned lunches and dinners with their cooks, plus to-dos due that week. "Make lunch" and "Cook dinner" follow their own default days and cooks, and a cook picked for a day wins. Pass any date in the week (YYYY-MM-DD, the person’s local date).',
           inputSchema: z.object({ date: DATE }),
           annotations: { readOnlyHint: true },
         },
@@ -406,7 +406,7 @@ Deno.serve(
           return text({
             week: `${from} to ${week[6]}`,
             routines: routines.map((r) => {
-              // Lunch and dinner follow the meal plan's cooks; everything else its schedule and the Assign tab.
+              // Lunch and dinner: a picked cook wins, else their defaults; everything else its schedule and the Assign tab.
               const slot = mealSlotOf(f, r.id);
               const on = (d: string) =>
                 slot ? onDay(asMealRoutine(r), d, cookPlan(meals.get(`${slot}|${d}`)?.cook_id)) : onDay(r, d, plans.get(`${r.id}|${d}`));
@@ -439,7 +439,7 @@ Deno.serve(
         'assign_routine',
         {
           description:
-            'Change one day of the week plan (like tapping a box on the Assign tab). who: a family member’s name or "me" to give them that day; "off" to take the routine off that day; "usual" to go back to its normal schedule and owner. For "Make lunch" and "Cook dinner" this sets who cooks that day ("off" or "usual" = nobody). Get routine ids from list_routines or get_week_plan.',
+            'Change one day of the week plan (like tapping a box on the Assign tab). who: a family member’s name or "me" to give them that day; "off" to take the routine off that day; "usual" to go back to its normal schedule and owner. For "Make lunch" and "Cook dinner" this sets who cooks that day ("off" or "usual" = back to the default cook, if any). Get routine ids from list_routines or get_week_plan.',
           inputSchema: z.object({ routine_id: z.string().uuid(), date: DATE, who: z.string().min(1) }),
           annotations: { idempotentHint: true },
         },
